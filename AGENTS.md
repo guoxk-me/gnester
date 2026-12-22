@@ -1,176 +1,44 @@
-# AGENTS.md
+# Gnester
 
-This file establishes the comprehensive protocols and technical guidelines for agentic coding agents working in this NestJS repository.
+> NestJS 11 HTTP Gateway + NATS Core 独立微服务架构模板（`NodeNext` / TypeScript ES2023 / Jest / ESLint / Prettier）。
+> 本文件与 `.agents/` 面向**业务与微服务开发**；模板演进与维护说明见 [docs/template-maintenance.md](docs/template-maintenance.md)。
 
-## 🛑 Critical Protocols / 关键协议
+## 不可违背红线
 
-### 1. Communication & Language / 沟通与语言
+1. **双进程所有权与依赖方向**：
+   - HTTP Gateway（`src/main.ts` / `src/app.module.ts`）拥有公共 HTTP 接口，调用远程能力时**只能依赖调用方 Port**（生产经 NATS Adapter，单测可替换 Port）；
+   - 独立微服务（`src/processes/*.main.ts`）仅用 `NestFactory.createMicroservice(..., Transport.NATS)` + `@MessagePattern` + queue group，**不暴露 HTTP 端口，不导入 Gateway 或其私有数据源**；
+   - `src/contracts/` 必须**无框架依赖**且显式版本化；每次结构改动须通过 `pnpm run verify:architecture`。
+2. **全局 RPC 边界策略**：Gateway 仅接受合法 UUID v4 `x-request-id` 或新生成并透传为 NATS header；远端调用须有界超时、校验响应白名单并将故障映射为稳定 HTTP 503；RPC 拦截器不记录 payload/凭据；RPC 异常过滤器绝不通过 NATS 泄漏堆栈。
+3. **隔离 NATS 测试门禁**：依赖 broker 的门禁必须通过 `scripts/run-with-nats-server.mjs` 自动拉起隔离官方 `nats-server`（优先 `NATS_SERVER_BIN`），**严禁复用开发环境 broker**。
+4. **类型与日志底线**：`tsconfig.json` 当前 `noImplicitAny: false`，但业务代码**严禁使用 `any`**，Controller 与 Service 公开方法显式声明返回类型；禁止使用 `console.log`，统一使用 NestJS Logger。
+5. **配置与数据库迁移**：YAML 配置须经 `class-validator` 校验；主/副 TypeORM 数据源走显式迁移脚本，执行生产迁移前必须取得用户明确确认。
 
-- **Bilingual Responses**: You MUST reply in both English and Chinese. / 必须使用中英双语回复。
-- **Bilingual Comments**: All code comments must be bilingual (English + Chinese). / 所有代码注释必须是双语的（中文+英文）。
-- **No Pleasantries**: Skip "I understand", "Here is the code", etc. Go straight to the solution. / 禁止客套话，直接回答。
-- **Evidence-Based**: Do not guess. If unsure, verify or ask. Distinguish facts from assumptions. / 拒绝瞎猜，以事实为据。
+## 先读后写（任务路由）
 
-### 2. Execution Standards / 执行标准
+修改代码前，按任务类型先读取对应 `.agents/rules/` 文件（不依赖工具自动加载）：
 
-- **Plan First**: For non-trivial tasks, create a plan before editing code. / 复杂任务先制定计划。
-- **Read Before Write**: Always read relevant files before making changes. / 修改前必读相关文件。
-- **Verify**: Run tests (`pnpm run test`) after changes to ensure stability. / 修改后务必运行测试。
+| 当前任务 | 必须先阅读 |
+| --- | --- |
+| 任何代码新增、修改或重构 | [.agents/rules/coding-standards.md](.agents/rules/coding-standards.md)、[.agents/rules/feature-delivery.md](.agents/rules/feature-delivery.md) |
+| 新增/调整微服务、Port/Adapter、契约或进程装配 | [.agents/rules/microservice-architecture.md](.agents/rules/microservice-architecture.md) |
+| 调整 RPC 边界、配置校验、DTO 或数据库/中间件 | [.agents/rules/rpc-and-config-policy.md](.agents/rules/rpc-and-config-policy.md) |
+| 编写 Jest 单测、隔离 NATS E2E 或运行质量门禁 | [.agents/rules/testing.md](.agents/rules/testing.md) |
 
----
+## Skills（`.agents/skills/`）
 
-## 🛠 Project Commands / 项目命令
+| Skill | 触发场景 |
+| --- | --- |
+| [feature-dev-assistant](.agents/skills/feature-dev-assistant/SKILL.md) | 统筹分析/日常增量/完整微服务开发、查询已有能力与收尾 DoD 反查 |
+| [add-nats-service-endpoint](.agents/skills/add-nats-service-endpoint/SKILL.md) | 新增版本化 HTTP Gateway → NATS → 独立微服务接口与契约 |
 
-### Build & Run / 构建与运行
+## 核心验证命令（9 项质量门禁）
 
-- **Development**: `pnpm run start:dev`
-  - Starts the application in watch mode with `.env.development`.
-  - Use this for active development.
-- **Debug**: `pnpm run start:debug`
-  - Starts with Node debugger enabled.
-- **Production Build**: `pnpm run build`
-  - Compiles TypeScript to `dist/`.
-  - Run this to verify build stability before completing tasks.
-- **Production Start**: `pnpm run start:prod`
-  - Runs the compiled code from `dist/main`.
+- 静态检查：`pnpm run format:check && pnpm run lint:check && pnpm run typecheck`
+- 单测、构建与架构守卫：`pnpm run test && pnpm run build && pnpm run verify:artifact && pnpm run verify:architecture`
+- 隔离 NATS 门禁（需安装 `nats-server`）：`pnpm run verify:demo-service-start && pnpm run test:e2e`
 
-### Code Quality / 代码质量
+## 延伸阅读
 
-- **Linting**: `pnpm run lint`
-  - Runs ESLint to catch and fix static analysis issues.
-  - **Rule**: Always run this before finishing a task.
-- **Formatting**: `pnpm run format`
-  - Formats all files using Prettier.
-  - Config: `singleQuote: true`, `trailingComma: all`
-
-### Testing / 测试
-
-- **Run All Tests**: `pnpm run test`
-  - Executes all unit tests (`*.spec.ts`).
-- **Run Single Test**: `pnpm run test -- src/path/to/file.spec.ts`
-  - **Crucial**: Use this when working on a specific feature to save time.
-- **Watch Mode**: `pnpm run test:watch`
-  - Runs tests in watch mode for development.
-- **Debug Test**: `pnpm run test:debug`
-  - Debug tests with Node inspector.
-- **E2E Tests**: `pnpm run test:e2e`
-  - Runs end-to-end tests located in `test/`.
-  - Uses separate config `test/jest-e2e.json`.
-- **Coverage**: `pnpm run test:cov`
-  - Generates coverage report in `coverage/`.
-
----
-
-## 📐 Code Style & Patterns / 代码风格与模式
-
-### 1. General Architecture
-
-- **Framework**: NestJS (v11+) with NodeNext module system.
-- **Language**: TypeScript (ES2023, Strict Mode).
-- **Style**: Functional where possible, Object-Oriented for DI.
-- **Module Pattern**:
-  - `imports`: Other modules, TypeORM entities.
-  - `providers`: Services, strategies, guards.
-  - `controllers`: API endpoints.
-  - `exports`: Services used by other modules.
-
-### 2. File Structure & Naming
-
-- **Directory Structure**:
-  ```
-  src/
-  ├── config/                # YAML configs + Loaders + Validators
-  ├── common/                # Shared decorators, filters, guards
-  ├── features/              # Business logic modules (e.g., demo/)
-  │   └── [feature]/
-  │       ├── dto/           # Request/Response DTOs
-  │       ├── entities/      # TypeORM Entities
-  │       ├── *.controller.ts
-  │       └── *.service.ts
-  └── main.ts                # Application entry
-  ```
-- **Naming Conventions**:
-  - **Files**: `kebab-case` (e.g., `user-profile.service.ts`).
-  - **Classes**: `PascalCase` (e.g., `UserProfileService`).
-  - **Methods/Variables**: `camelCase` (e.g., `findActiveUsers`).
-  - **Interfaces**: `PascalCase` (No `I` prefix).
-  - **Constants**: `UPPER_SNAKE_CASE` (e.g., `MAX_RETRY_COUNT`).
-
-### 3. TypeScript Guidelines
-
-- **Strict Typing**: Avoid `any`. Use `unknown` if necessary.
-- **Explicit Returns**: Always define return types for Controller methods and Service public methods.
-  ```typescript
-  // Good
-  async findAll(): Promise<User[]> { ... }
-  ```
-- **Interfaces vs Types**: Prefer `interface` for object shapes, `type` for unions/tuples.
-
-### 4. Configuration Pattern
-
-- **YAML Based**: Configuration is stored in `config/*.yaml`.
-- **Loader**: Use `configuration.ts` to load YAML.
-- **Validation**: Use `validation.ts` with `class-validator` to ensure config integrity.
-- **Usage**: Inject `ConfigService` to access values.
-  ```typescript
-  constructor(private configService: ConfigService) {}
-  const port = this.configService.get<number>('port');
-  ```
-
-### 5. Database (TypeORM)
-
-- **Entities**: Use `@Entity()` decorator.
-- **Columns**: MUST include comments describing the field.
-  ```typescript
-  @Column({ comment: 'User email address', unique: true })
-  email: string;
-  ```
-- **Readonly**: Use `readonly` for fields that shouldn't change (like `id`, `createdAt`).
-- **Repositories**: Inject using `@InjectRepository(Entity)`.
-
-### 6. DTOs & Validation
-
-- **Location**: Place in `dto/` folder within the feature module.
-- **Class Validator**: Use decorators heavily (`@IsString()`, `@IsInt()`, `@IsOptional()`).
-- **Class Transformer**: Use `@Type(() => Number)` if transformation is needed.
-- **Strictness**: Global validation pipe is likely enabled (check `main.ts`).
-- **Example**:
-  ```typescript
-  export class CreateUserDto {
-    @IsString()
-    @IsNotEmpty()
-    readonly username: string;
-  }
-  ```
-
-### 7. Error Handling / 错误处理
-
-- **Exceptions**: Use standard NestJS exceptions (`NotFoundException`, `BadRequestException`).
-- **Filters**: Custom exception filters should be in `common/filters`.
-- **Async/Await**: Always use `try/catch` or let NestJS global error filter handle synchronous errors. Avoid unhandled promise rejections.
-- **No Console**: Never use `console.log`. Use proper logging instead.
-
-### 8. Imports Order / 导入顺序
-
-1. **NestJS**: `@nestjs/*`
-2. **Third Party**: `typeorm`, `rxjs`, etc.
-3. **Internal - Absolute**: `src/common/*` (if alias configured)
-4. **Internal - Relative**: `../dto`, `./user.service`
-
----
-
-## 🔍 Development Workflow / 开发工作流
-
-1.  **Analysis**: Read `package.json`, `nest-cli.json`, and related `*.spec.ts` files.
-2.  **Implementation**:
-    - Create DTOs first.
-    - Define Entity changes.
-    - Implement Service logic.
-    - Expose via Controller.
-3.  **Validation**:
-    - Run `pnpm run format` to fix style.
-    - Run `pnpm run lint` to catch errors.
-    - Run `pnpm run test -- [file]` to verify logic.
-4.  **Refactor**: Ensure no `console.log` remains. Ensure comments are bilingual.
-
-_(Agent Note: This file is the source of truth. If you encounter patterns in the code that contradict this, ask for clarification or follow the code if it seems newer/dominant, but document the discrepancy.)_
+- 架构说明：[docs/architecture.md](docs/architecture.md) · 配置：[docs/configuration.md](docs/configuration.md) · 数据库：[docs/database.md](docs/database.md)
+- 贡献与提交规范：[CONTRIBUTING.md](CONTRIBUTING.md) · 模板维护：[docs/template-maintenance.md](docs/template-maintenance.md)
